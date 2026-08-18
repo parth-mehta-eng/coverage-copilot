@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+
+# Data — CMS exports are large and reproducible via `make data`
+data/raw/
+data/processed/
+
+# Eval output — only curated snapshots are committed, under evals/results/
+evals/results/*.json
+!evals/results/baseline.json
+
+# Local env
+.env
+.env.local
