@@ -54,3 +54,64 @@ reduces the frequency of the split-criteria failure without bounding it, and the
 **Whole documents as single chunks.** Some LCDs exceed 40k tokens. Cost per query becomes
 unpredictable and retrieval stops discriminating between sections of the same document, which is
 exactly the granularity a citation needs.
+
+---
+
+## Revision — 2026-08-18, after measuring the corpus
+
+The reasoning above holds. The mechanism it assumed does not, and the correction matters enough to
+record rather than quietly fix.
+
+**Measured against all 357 NCDs in the CMS `ncd.zip` export:**
+
+| Property | Finding |
+|---|---|
+| `<h1>`–`<h6>` tags | **zero**, corpus-wide |
+| `<p>` / `<li>` / `<strong>` | 2145 / 1495 / 582 |
+| `<ol>` / `<ul>` | 170 / 159 |
+| `indctn_lmtn` length | p50 891, p90 5752, max 32758 chars |
+
+Two consequences.
+
+**There is no heading hierarchy to chunk on.** The original decision said "the chain of parent
+headings." No such markup exists. Structure is carried by `<strong>` used as a visual pseudo-heading
+and by `<ol>`/`<ul>` nesting. The parent chain has to be reconstructed from document order plus list
+nesting depth, which is inference rather than parsing, and it can be wrong.
+
+**Most documents don't need splitting at all.** At p50 891 characters, the median NCD fits in one
+chunk whole. Only the tail above roughly 6k characters needs decomposition. Chunking is a tail
+problem, not a uniform pass — the pipeline treats whole-document as the default and splits only when
+size forces it.
+
+### The failure mode, confirmed in real data
+
+NCD 20.29 (Hyperbaric Oxygen Therapy) contains, in nesting order:
+
+1. `<strong>A. Covered Conditions</strong>` — pseudo-heading
+2. a stem paragraph, "limited to the following conditions:"
+3. an `<ol>` of 15 covered conditions
+4. inside item 15, a nested `<ol type="a">` under the stem "patients who meet the following **three
+   criteria**"
+
+Retrieve leaf (a) — "Patient has type I or type II diabetes" — in isolation and three things are
+lost: that it sits under *Diabetic wounds of the lower extremities*, that all three sub-criteria are
+conjunctive, and that the whole block is a *covered* rather than *excluded* condition. The model
+then has every ingredient it needs to state a sufficient condition with an accurate-looking
+citation. This is the failure the ADR was written to prevent, and it is present in the corpus.
+
+### Revised decision
+
+A chunk is a leaf block plus a reconstructed context header carrying:
+
+- the nearest preceding `<strong>` pseudo-heading at or above its nesting depth
+- the stem text of every enclosing `<li>` and list
+- the detected quantifier from those stems (`all` / `any` / `n of`), stored as a field rather than
+  left implicit in prose
+
+The citation anchor stays `(document_id, section_path, ordinal)` and stays a hashable tuple, so
+exact set-comparison scoring in the eval harness is unaffected. `document_id` is the NCD manual
+section (`20.29`); `section_path` is the reconstructed chain.
+
+Because the chain is inferred, the eval harness scores it: a `context_recall` metric measures how
+often the reconstructed chain contains the quantifier stem that actually governs the leaf. If that
+number is poor, this decision is wrong and gets revisited on evidence rather than intuition.
