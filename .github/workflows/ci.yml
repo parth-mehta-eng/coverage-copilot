@@ -20,7 +20,7 @@ jobs:
           --health-cmd "pg_isready -U coverage"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DATABASE_URL: postgresql://coverage:coverage@localhost:5432/coverage
+      DATABASE_URL: postgresql+psycopg://coverage:coverage@localhost:5432/coverage
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
