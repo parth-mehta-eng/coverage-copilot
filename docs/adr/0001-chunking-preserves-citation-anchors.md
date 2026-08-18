@@ -115,3 +115,28 @@ section (`20.29`); `section_path` is the reconstructed chain.
 Because the chain is inferred, the eval harness scores it: a `context_recall` metric measures how
 often the reconstructed chain contains the quantifier stem that actually governs the leaf. If that
 number is poor, this decision is wrong and gets revisited on evidence rather than intuition.
+
+---
+
+## Revision — 2026-08-18, leaf-size cap after validating against LCDs
+
+Extending the chunker to CMS's LCD export (`current_lcd.zip`, `indication` field, 853 active
+documents) surfaced a failure mode the NCD-only validation didn't exercise: some documents contain
+long runs of bullet-like content marked up with `<br>` rather than `<li>`, which produces one flat
+text run with no list structure and few or no sentence-ending periods to split on. Worst observed
+case (`L36139`) was a single 34,903-character chunk.
+
+This is a distinct problem from the nested-criteria loss the original decision addressed — it isn't
+about losing a governing condition, it's about a chunk large enough to silently truncate at
+embedding time. A 512-token embedding model would cut that chunk without any error, and nothing in
+the pipeline would signal that content was dropped.
+
+**Fix:** every emitted chunk, regardless of which code path produced it, passes through a uniform
+`MAX_LEAF_CHARS` (1800) cap — sentence-boundary packing first, with a hard character-wrap fallback
+for any single sentence-delimited run that is itself oversized. Validated against both corpora
+post-fix: 1523 NCD chunks and 21,877 LCD chunks, zero exceeding the cap, zero duplicate anchors.
+
+Also fixed during this pass: the CMS CSV exports are UTF-8, not the `latin-1` used in earlier
+ad-hoc analysis. Confirmed by finding raw `\xe2\x80\x93` / `\xc2\xae` byte sequences in the LCD
+export — valid UTF-8 multi-byte encodings that `latin-1` would have split into separate garbage
+code points. `download.py`/`load.py` decode as UTF-8.

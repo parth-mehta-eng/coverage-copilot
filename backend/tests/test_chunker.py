@@ -1,4 +1,5 @@
 from backend.app.ingest.chunker import (
+    MAX_LEAF_CHARS,
     SPLIT_THRESHOLD_CHARS,
     chunk_document,
     detect_quantifier,
@@ -144,3 +145,37 @@ class TestCoalescing:
         chunks = chunk_document("20.1", "T", html)
         age = next(c for c in chunks if "Age;" in c.text)
         assert "Sex;" not in age.text
+
+
+class TestLeafSizeCap:
+    def test_huge_unstructured_paragraph_is_capped(self) -> None:
+        # Some LCDs use <br> rather than <li> to fake a list, producing one flat run with no
+        # sentence-ending punctuation to split on - the real L33444 failure mode.
+        bullet_run = " • ".join(
+            f"finding number {i} with no terminal punctuation" for i in range(200)
+        )
+        html = f"<p><strong>H</strong></p><p>{bullet_run}</p>"
+        chunks = chunk_document("L99999", "T", html)
+        assert all(len(c.text) <= MAX_LEAF_CHARS for c in chunks)
+
+    def test_capped_pieces_still_carry_context(self) -> None:
+        bullet_run = " • ".join(
+            f"finding number {i} with no terminal punctuation" for i in range(200)
+        )
+        html = f"<p><strong>H</strong></p><p>{bullet_run}</p>"
+        chunks = chunk_document("L99999", "T", html)
+        assert all(c.context_path for c in chunks)
+
+    def test_whole_document_path_is_also_capped(self) -> None:
+        # Below SPLIT_THRESHOLD_CHARS overall, but the single emitted chunk itself must respect
+        # the leaf cap too - the cap applies uniformly, not only on the per-element split path.
+        assert MAX_LEAF_CHARS < SPLIT_THRESHOLD_CHARS
+        text = "word " * (MAX_LEAF_CHARS // 5 + 50)
+        chunks = chunk_document("20.1", "T", f"<p>{text}</p>")
+        assert len(text) < SPLIT_THRESHOLD_CHARS
+        assert all(len(c.text) <= MAX_LEAF_CHARS for c in chunks)
+
+    def test_normal_sized_leaves_pass_through_unmodified(self) -> None:
+        chunks = chunk_document("20.1", "T", _padded(HBO_HTML))
+        wagner = next(c for c in chunks if "Wagner grade III" in c.text)
+        assert wagner.text == "Patient has a wound classified as Wagner grade III or higher; and"
