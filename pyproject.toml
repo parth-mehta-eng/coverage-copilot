@@ -1,7 +1,7 @@
 [project]
 name = "coverage-copilot"
 version = "0.1.0"
-description = "Retrieval-and-reasoning over public Medicare coverage determinations, with a reproducible eval harness"
+description = "Retrieval over public Medicare coverage determinations, with a reproducible eval harness"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
