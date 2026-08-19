@@ -11,8 +11,16 @@ from bs4 import BeautifulSoup, Tag
 
 from backend.app.core.citations import CitationAnchor
 
-# Whole-document chunks are the default; only the tail (p90 is ~5.7k chars) gets decomposed.
-SPLIT_THRESHOLD_CHARS = 6000
+# A document whose flattened text fits in one chunk stays whole; anything longer goes through
+# per-element structural chunking. This used to be a separate, larger threshold (6000 chars,
+# "most documents don't need splitting") on the theory that short-of-6000 documents were fine
+# left unstructured. That was wrong: NCD 20.29's indication field is 4060 chars flattened - under
+# the old threshold, so it took the whole-doc shortcut, then got blindly sentence-packed by
+# _explode_oversized because 4060 > MAX_LEAF_CHARS anyway. The nested "Wagner grade III" criterion
+# ADR 0001 was written to protect never went through _context_for at all: 422 of 1198 real
+# documents (35% of the corpus) fell in that same gap between the two thresholds. One threshold -
+# "does this need to be split at all" - both decisions now use the same answer.
+MAX_LEAF_CHARS = 1800
 
 # Leaves shorter than this carry no standalone retrieval signal ("Sex;", "Stroke;"). They are
 # real criteria, not noise, so they are merged with their siblings rather than dropped.
@@ -20,14 +28,6 @@ COALESCE_BELOW_CHARS = 40
 
 # CMS uses these as "this section is intentionally blank". They are not criteria.
 _NULL_MARKERS = {"na", "n/a", "n/a.", "na.", "none", "none.", "not applicable"}
-
-# Some CMS documents (LCDs especially) contain unstructured narrative discussion with no
-# <li>/<ol> to chunk on at all - one <p> can run past 30k chars. Left alone, a leaf this size
-# would silently truncate at embedding time rather than error, which is a worse failure than
-# an oversized chunk: nothing signals that content was dropped. This cap is a safety net
-# applied to every emitted chunk, independent of SPLIT_THRESHOLD_CHARS's document-level pass.
-# 1800 chars is comfortably under even a 512-token embedding model's limit.
-MAX_LEAF_CHARS = 1800
 
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 
@@ -171,8 +171,8 @@ def chunk_document(document_id: str, title: str, html: str) -> list[Chunk]:
     if not full_text or _is_null_marker(full_text):
         return []
 
-    # Default path: the median document is ~891 chars and stays whole.
-    if len(full_text) <= SPLIT_THRESHOLD_CHARS:
+    # Default path: the median NCD is ~891 chars and stays whole, needing no leaf-split either.
+    if len(full_text) <= MAX_LEAF_CHARS:
         whole = Chunk(
             anchor=CitationAnchor(document_id, (title,), 0),
             text=full_text,

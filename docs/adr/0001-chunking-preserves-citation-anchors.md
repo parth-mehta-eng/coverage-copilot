@@ -140,3 +140,42 @@ Also fixed during this pass: the CMS CSV exports are UTF-8, not the `latin-1` us
 ad-hoc analysis. Confirmed by finding raw `\xe2\x80\x93` / `\xc2\xae` byte sequences in the LCD
 export — valid UTF-8 multi-byte encodings that `latin-1` would have split into separate garbage
 code points. `download.py`/`load.py` decode as UTF-8.
+
+---
+
+## Revision — 2026-08-18, collapsing two thresholds into one
+
+The LCD revision above added `MAX_LEAF_CHARS` (1800) as a safety cap on every emitted chunk,
+layered underneath the original `SPLIT_THRESHOLD_CHARS` (6000, "does this document need
+structural decomposition at all") without reconciling the two. That gap was live in production.
+
+**The bug:** a document whose flattened text was under 6000 chars took the whole-document
+shortcut - no `<li>`/`<ol>` walk, no context reconstruction, no quantifier detection. If that
+same text then exceeded 1800 chars, `_explode_oversized` sentence-packed it blindly. NCD 20.29
+(Hyperbaric Oxygen Therapy) is 4060 chars flattened - squarely in that gap. Its real,
+already-ingested output was three flat chunks with empty context paths and no quantifiers, despite
+containing the exact nested "Diabetic wounds ... following three criteria" structure this ADR was
+originally written to protect. **This document is the test fixture (`HBO_HTML`) every chunker
+regression test in this repo is built around, and every one of those tests passed**, because
+`_padded()` only ever inflated the fixture past the *old*, higher 6000-char threshold - never
+tested the 1800-6000 range where the real document actually lives.
+
+Measured corpus-wide: 422 of 1198 documents (35%) fell in that gap.
+
+**Fix:** one threshold. The whole-document shortcut now applies only when flattened text is
+`<= MAX_LEAF_CHARS`; anything longer always goes through structural per-element chunking,
+regardless of whether it would also need leaf-splitting. `SPLIT_THRESHOLD_CHARS` is removed.
+
+**Verified against the full corpus:** 28,917 chunks (up from 23,400 - the missing 5,517 chunks
+are the structural decomposition that should have been happening for those 422 documents),
+2,532 carrying a detected quantifier, zero over the leaf cap, zero duplicate anchors, zero
+empty context paths. NCD 20.29 specifically: 3 flat chunks -> 33 structured chunks; the Wagner
+grade III criterion now carries `quantifier="all"` and its full governing chain.
+
+**What this cost:** the corpus had to be re-ingested a second time (another ~35 minutes of
+CPU-bound embedding) after this fix landed, on top of the reload already required by ADR 0003's
+incident. A one-line "does the test fixture's size land in the range the real corpus actually
+exercises" question, asked when `MAX_LEAF_CHARS` was first introduced, would have caught this
+before any data was ever loaded. Recorded here because the earlier corpus validation (checked
+chunk counts, size distribution, duplicate anchors) never checked whether context reconstruction
+was actually firing - a structural invariant is not the same guarantee as a semantic one.

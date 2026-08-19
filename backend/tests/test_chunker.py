@@ -1,6 +1,5 @@
 from backend.app.ingest.chunker import (
     MAX_LEAF_CHARS,
-    SPLIT_THRESHOLD_CHARS,
     chunk_document,
     detect_quantifier,
 )
@@ -38,8 +37,8 @@ def test_empty_document_yields_nothing() -> None:
 
 
 def _padded(html: str) -> str:
-    # Force the split path; the median NCD is far below the threshold.
-    return html + "<p>" + ("filler clinical narrative. " * (SPLIT_THRESHOLD_CHARS // 20)) + "</p>"
+    # Force the structural path; the median NCD is far below MAX_LEAF_CHARS on its own.
+    return html + "<p>" + ("filler clinical narrative. " * (MAX_LEAF_CHARS // 20)) + "</p>"
 
 
 def test_nested_criterion_keeps_its_parent_condition() -> None:
@@ -166,16 +165,38 @@ class TestLeafSizeCap:
         chunks = chunk_document("L99999", "T", html)
         assert all(c.context_path for c in chunks)
 
-    def test_whole_document_path_is_also_capped(self) -> None:
-        # Below SPLIT_THRESHOLD_CHARS overall, but the single emitted chunk itself must respect
-        # the leaf cap too - the cap applies uniformly, not only on the per-element split path.
-        assert MAX_LEAF_CHARS < SPLIT_THRESHOLD_CHARS
+    def test_single_unstructured_paragraph_over_the_cap_is_still_capped(self) -> None:
+        # No <li>/<ol> at all - the structural path finds one leaf (the whole <p>), which still
+        # needs exploding. Pins that exploding happens regardless of which path produced the leaf.
         text = "word " * (MAX_LEAF_CHARS // 5 + 50)
         chunks = chunk_document("20.1", "T", f"<p>{text}</p>")
-        assert len(text) < SPLIT_THRESHOLD_CHARS
+        assert len(text) > MAX_LEAF_CHARS
         assert all(len(c.text) <= MAX_LEAF_CHARS for c in chunks)
 
     def test_normal_sized_leaves_pass_through_unmodified(self) -> None:
         chunks = chunk_document("20.1", "T", _padded(HBO_HTML))
         wagner = next(c for c in chunks if "Wagner grade III" in c.text)
         assert wagner.text == "Patient has a wound classified as Wagner grade III or higher; and"
+
+
+class TestSingleThresholdRegression:
+    """Pins the actual production bug: the real NCD 20.29 is 4060 chars flattened - short enough
+    that the old, separate SPLIT_THRESHOLD_CHARS (6000) sent it down the whole-document shortcut,
+    long enough that it then exceeded MAX_LEAF_CHARS (1800) and got blindly sentence-packed with
+    zero context reconstruction. The "Wagner grade III" criterion this test file was built around
+    silently lost its governing conditions in production while every unit test here passed, because
+    _padded() only ever tested sizes past the *old* higher threshold. One threshold now decides
+    both "does this need splitting" and "does this need structure" - see the note in chunker.py.
+    """
+
+    def test_document_in_the_old_blind_spot_still_gets_context_and_quantifier(self) -> None:
+        # ~3.1k chars flattened: over MAX_LEAF_CHARS, comfortably under the old 6000 threshold -
+        # exactly NCD 20.29's real shape.
+        html = _padded(HBO_HTML)
+        assert MAX_LEAF_CHARS < len(html) < 6000
+
+        chunks = chunk_document("20.29", "Hyperbaric Oxygen Therapy", html)
+        wagner = next(c for c in chunks if "Wagner grade III" in c.text)
+
+        assert wagner.quantifier == "all"
+        assert "Diabetic wounds of the lower extremities" in " ".join(wagner.context_path)
