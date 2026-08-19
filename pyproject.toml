@@ -50,4 +50,4 @@ addopts = "--cov=backend/app --cov-report=term-missing"
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["backend/app"]
+files = ["backend/app", "evals"]

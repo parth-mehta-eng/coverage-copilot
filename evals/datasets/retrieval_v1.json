@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "corpus_note": "Every scenario below was checked against the live ingested corpus (28,917 chunks, commit 2720c7b) before being written - each expected_document_id/expected_text_contains pair is a real, present chunk, not a guess about what CMS policy might say. At n=10 this is too small to draw firm conclusions about the naive-vs-reranked ablation (see README's Results section for the first run's numbers and why they shouldn't be over-read); it's sized to prove the eval harness works end to end, not to settle the retrieval-strategy question. Growing this set is the next real increment on this tier.",
+  "scenarios": [
+    {
+      "id": "hbo-diabetic-wagner3",
+      "query": "Is hyperbaric oxygen therapy covered for a patient with a diabetic foot wound, Wagner grade III, who has failed standard wound care?",
+      "expected_document_id": "20.29",
+      "expected_text_contains": "Wagner grade III",
+      "notes": "NCD 20.29. Conjunctive (all) criterion nested under 'Diabetic wounds ... following three criteria' - this is the chunk ADR 0001/0003 were built around."
+    },
+    {
+      "id": "hbo-noncovered-decubitus-ulcer",
+      "query": "Does Medicare cover hyperbaric oxygen therapy for a decubitus pressure ulcer?",
+      "expected_document_id": "20.29",
+      "expected_text_contains": "decubitus",
+      "notes": "NCD 20.29 explicitly lists decubitus ulcers under Noncovered Conditions - tests that retrieval surfaces the exclusion, not just any HBO-related chunk."
+    },
+    {
+      "id": "vertebral-artery-obstruction-symptoms",
+      "query": "What symptoms must be present for vertebral artery surgery to be considered medically necessary?",
+      "expected_document_id": "20.1",
+      "expected_text_contains": "vertebral artery obstruction",
+      "notes": "NCD 20.1. Conjunctive (all/each) criterion set."
+    },
+    {
+      "id": "bariatric-bmi-threshold",
+      "query": "What BMI is required for Medicare to cover bariatric surgery?",
+      "expected_document_id": "100.1",
+      "expected_text_contains": "body-mass index",
+      "notes": "NCD 100.1. Conjunctive: BMI threshold is one of three co-required criteria."
+    },
+    {
+      "id": "colon-capsule-fobt-positive",
+      "query": "Is colon capsule endoscopy covered after a positive fecal occult blood test?",
+      "expected_document_id": "L38571",
+      "expected_text_contains": "Fecal Occult Blood Test",
+      "notes": "LCD L38571. Disjunctive (any) criterion set."
+    },
+    {
+      "id": "colon-capsule-paraphrase",
+      "query": "Can a swallowable pill camera be used for a colon exam if a regular scope couldn't finish because the prep wasn't good enough?",
+      "expected_document_id": "L38571",
+      "expected_text_contains": "incomplete diagnostic optical colonoscopy",
+      "notes": "Deliberate paraphrase - 'pill camera'/'regular scope'/'prep wasn't good enough' instead of 'colon capsule endoscopy'/'optical colonoscopy'/'adequate preparation'. Tests semantic retrieval past keyword overlap, not the CMS wording."
+    },
+    {
+      "id": "csa-sleepiness-symptom",
+      "query": "What symptom is required to diagnose central sleep apnea for respiratory assist device coverage?",
+      "expected_document_id": "L33800",
+      "expected_text_contains": "Sleepiness",
+      "notes": "LCD L33800. Symptom criterion nested two levels deep: CSA definition (all) containing a symptom list (any)."
+    },
+    {
+      "id": "psych-interactive-complexity-caregiver",
+      "query": "Does a caregiver's behavior interfering with the treatment plan justify billing interactive complexity for a psychiatric evaluation?",
+      "expected_document_id": "L33252",
+      "expected_text_contains": "Caregiver emotions or behaviors",
+      "notes": "LCD L33252. Disjunctive (any) criterion set for interactive complexity add-on billing."
+    },
+    {
+      "id": "cataract-informed-consent",
+      "query": "Is informed consent required before Medicare will cover cataract surgery?",
+      "expected_document_id": "L39905",
+      "expected_text_contains": "Informed consent",
+      "notes": "LCD L39905. Criterion uses trailing 'AND' connectives rather than a detected stem - detect_quantifier does not currently catch this phrasing (known gap, not scored here)."
+    },
+    {
+      "id": "cataract-comprehensive-eval",
+      "query": "Does a patient need a full eye exam before qualifying for cataract surgery coverage?",
+      "expected_document_id": "L39905",
+      "expected_text_contains": "comprehensive medical eye evaluation",
+      "notes": "LCD L39905. Same criterion set as cataract-informed-consent, different clause - paraphrased ('full eye exam' vs 'comprehensive medical eye evaluation')."
+    }
+  ]
+}
