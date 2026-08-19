@@ -4,8 +4,11 @@ Retrieval over public Medicare coverage determinations, with a reproducible eval
 
 Given a proposed procedure and a clinical scenario, the system retrieves the coverage criteria
 that govern it and cites the exact policy paragraph - `(document_id, section_path, ordinal)`,
-not a fuzzy text match. Determination reasoning (an LLM step that reads the retrieved criteria and
-states whether a scenario meets them) is scoped but not yet built; see Architecture below.
+not a fuzzy text match. This is deliberately a retrieval system, not an LLM wrapper: every
+component - ingestion, embedding (BGE-base), reranking (a BGE cross-encoder) - runs locally, so
+the whole pipeline is free to run end to end, with no API key and no per-query cost. An LLM
+determination step (reads the retrieved criteria, states whether a scenario meets them) is a
+natural next layer and is scoped out on purpose - see Architecture below for why.
 
 **This is decision support over public policy documents. It is not medical advice, it is not a
 coverage decision, and it processes no patient data.** Inputs are synthetic scenarios; the corpus is
@@ -22,7 +25,7 @@ ingestion.
 ## Results
 
 <!-- BEGIN:ABLATION -->
-Retrieval eval, 10 hand-labeled scenarios (`evals/datasets/retrieval_v1.json`). A hit requires both the right document and the right passage - see `evals/score.py`. Determination accuracy and an agentic tier are scoped but not built; see README's Architecture section.
+Retrieval eval, 10 hand-labeled scenarios (`evals/datasets/retrieval_v1.json`). A hit requires both the right document and the right passage - see `evals/score.py`. Determination accuracy is out of scope for this repo - see README's Architecture section for why.
 
 | Tier | hit@1 | hit@3 | MRR | Avg latency | Cost/query |
 |---|---|---|---|---|---|
@@ -52,9 +55,10 @@ grow before this tier's fate gets decided either way - see `evals/datasets/retri
 
 The `colon-capsule-paraphrase` scenario - deliberately worded to avoid every keyword in the
 target passage - missed in **both** tiers. That's the more interesting gap: neither bi-encoder
-similarity nor cross-encoder reranking recovered a real paraphrase on their own. That's the
-concrete case for the agentic tier once it exists - query understanding, not just better ranking
-of what a single embedding call retrieves.
+similarity nor cross-encoder reranking recovered a real paraphrase on their own. Closing that gap
+is exactly what an LLM query-understanding step would be for - and exactly the kind of thing that
+step costs money to run, which is why it's scoped out here rather than left half-built against a
+single API key. See Architecture below.
 
 ## Run it
 
@@ -83,15 +87,18 @@ make eval
 - **Retrieval** (`backend/app/retrieval/`) does vector search over pgvector
   (`backend/app/retrieval/search.py`), then reranks with a BGE cross-encoder
   (`backend/app/retrieval/rerank.py`)
-- **Agent** - not yet built. Reads the reranked criteria and states whether a scenario meets them,
-  constrained to cite only anchors in its retrieved set. This is the piece an `ANTHROPIC_API_KEY`
-  is for; retrieval and reranking run entirely offline
-- **Evals** (`evals/`) currently cover retrieval quality (does the right citation come back at
-  all) across the naive and reranked tiers; determination accuracy and the agentic tier are scoped
-  but blocked on the agent above
+- **Agent** - out of scope by design, not a placeholder. A determination step (reads the reranked
+  criteria, states whether a scenario meets them, cites only retrieved anchors) is the obvious next
+  layer, and would need a paid LLM call - the one part of this system that isn't free to run.
+  Keeping it out of the repo keeps the whole pipeline reproducible by anyone at zero cost: clone,
+  `make ingest`, `make eval`, done, no API key, no bill. The `colon-capsule-paraphrase` result above
+  is the concrete evidence for what that layer would need to solve, not a hand-wave
+- **Evals** (`evals/`) score retrieval quality - does the right citation come back at all - across
+  the naive and reranked tiers. Determination accuracy isn't scored here for the same reason the
+  agent isn't built here
 
 FastAPI, Postgres + pgvector, SQLAlchemy, local embeddings (BGE-base) and reranking (BGE
-cross-encoder) - no API key needed until the agent step.
+cross-encoder). No API key, ever - this repo makes zero paid LLM calls.
 
 ## Data
 
